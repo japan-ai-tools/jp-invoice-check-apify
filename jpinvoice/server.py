@@ -27,8 +27,9 @@ TOOLS = [
                         "tax per rate, buyer name) and the rounding rule: consumption tax is rounded ONCE per invoice per rate, "
                         "not per line. Catches the common mistake of summing per-line rounded tax. "
                         "Input: issuer{name, registration_number}, date, buyer{name}, price_basis (exclusive|inclusive), "
-                        "items[{description, amount, rate 10|8, reduced}], totals[{rate, amount, tax}], optional rounding "
-                        "(floor|half_up|ceil). Returns ok, errors and warnings (code, field, message in English and Japanese), "
+                        "items[{description, amount, rate 10|8|1|0, reduced}], totals[{rate, amount, tax}], optional rounding "
+                        "(floor|half_up|ceil). Food and drink delivered from 2027-04-01 to 2029-03-31 is taxed at 1% instead of 8% "
+                        "(still marked as reduced-rate); use rate 0 for a line outside the tax. Dates: a day, a month (2026年10月分) or a period. Returns ok, errors and warnings (code, field, message in English and Japanese), "
                         "required_items, by_rate (expected tax for each rounding). Offline: it does not check whether the "
                         "number is currently registered. If the operator started the server with a company policy, the invoice is also "
                         "compared with it (policy_check); the policy cannot be changed from a tool call. "
@@ -64,7 +65,7 @@ TOOLS = [
         "description": ("Tax = round(total x rate) once for the whole invoice. price_basis exclusive: total x rate/100; "
                         "inclusive: total x rate/(100+rate). rounding floor|half_up|ceil (default floor)."),
         "inputSchema": {"type": "object", "properties": {
-            "amount": {"type": "integer"}, "rate": {"type": "integer", "enum": [10, 8]},
+            "amount": {"type": "integer"}, "rate": {"type": "integer", "enum": [10, 8, 1]},
             "price_basis": {"type": "string", "enum": ["exclusive", "inclusive"]},
             "rounding": {"type": "string", "enum": ["floor", "half_up", "ceil"]}}, "required": ["amount", "rate"]},
     },
@@ -89,15 +90,18 @@ def _check(a):
     role = a.get("role", "issue")
     if role not in ("issue", "receive"):
         raise ValueError("'role' must be 'issue' or 'receive'")
-    out = check_invoice(_obj_arg(a, "invoice"), policy=POLICY, role=role)
+    inv = _obj_arg(a, "invoice")
+    if not inv.get("items") and not inv.get("totals"):          # an error result is not charged
+        raise ValueError("nothing to check: give issuer, date, buyer, items [{description, amount, rate}] and totals [{rate, amount, tax}]")
+    out = check_invoice(inv, policy=POLICY, role=role)
     out["checker"] = _policy.fingerprint(POLICY)
     return out
 
 
 def _tax(a):
     amt, rate = a.get("amount"), a.get("rate")
-    if not isinstance(amt, int) or isinstance(amt, bool) or rate not in (10, 8):
-        raise ValueError("'amount' must be an integer and 'rate' 10 or 8")
+    if not isinstance(amt, int) or isinstance(amt, bool) or isinstance(rate, bool) or rate not in (10, 8, 1):
+        raise ValueError("'amount' must be an integer and 'rate' 10, 8 or 1")
     basis = a.get("price_basis", POLICY["price_basis"] if POLICY else "exclusive")
     rnd = POLICY["rounding"] if POLICY else a.get("rounding", "floor")      # the company rule wins
     if basis not in ("exclusive", "inclusive") or rnd not in ("floor", "half_up", "ceil"):
@@ -133,7 +137,10 @@ def handle(msg):
             if name not in HANDLERS:
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"Unknown tool: {name}"}}
             try:
-                out = HANDLERS[name](params.get("arguments") or {})
+                args = params.get("arguments") or {}
+                if not isinstance(args, dict):
+                    raise ValueError("'arguments' must be an object")
+                out = HANDLERS[name](args)
                 result = {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}],
                           "structuredContent": out, "isError": False}
             except ValueError as e:
