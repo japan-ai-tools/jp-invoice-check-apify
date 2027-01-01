@@ -31,7 +31,9 @@ def stub(inp=None, missing=False):
             if missing:
                 raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, None)
             return Resp(json.dumps(inp or {}).encode())
-        return Resp(b"{}")
+        if req.full_url.endswith("/records/JP_INVOICE_STATE") and req.get_method() == "GET":      # the first start: no note yet
+            raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, None)
+        return Resp(b"[]" if req.get_method() == "GET" else b"{}")
     return opener, calls
 
 
@@ -51,7 +53,7 @@ class TestBatch(unittest.TestCase):
         for kw in ({"inp": {}}, {"missing": True}):
             opener, calls = stub(**kw)
             charged = []
-            items = batch.run(env=ENV, opener=opener, charge=lambda e, r: charged.append(e))
+            items = batch.run(env=ENV, opener=opener, charge=lambda e, r, n=1: charged.extend([e] * n))
             self.assertEqual(len(items), 1)
             self.assertTrue(items[0]["sample"] and items[0]["ok"])
             post = [c for c in calls if c[0] == "POST"]
@@ -64,7 +66,7 @@ class TestBatch(unittest.TestCase):
         bad["totals"][0]["tax"] = 205
         opener, calls = stub({"invoices": [batch.SAMPLE, bad], "role": "receive"})
         charged = []
-        items = batch.run(env=ENV, opener=opener, charge=lambda e, r: charged.append(e))
+        items = batch.run(env=ENV, opener=opener, charge=lambda e, r, n=1: charged.extend([e] * n))
         self.assertEqual([i["ok"] for i in items], [True, False])
         self.assertEqual(charged, ["invoice-checked", "invoice-checked"])
 
@@ -73,9 +75,36 @@ class TestBatch(unittest.TestCase):
             opener, calls = stub(inp)
             charged = []
             with self.assertRaises(ValueError):
-                batch.run(env=ENV, opener=opener, charge=lambda e, r: charged.append(e))
+                batch.run(env=ENV, opener=opener, charge=lambda e, r, n=1: charged.extend([e] * n))
             self.assertEqual(charged, [])
             self.assertFalse([c for c in calls if c[0] == "POST"])
+
+    def test_one_unreadable_invoice_does_not_stop_or_bill_the_others(self):
+        food = json.loads((ROOT / "examples" / "food_one_percent.json").read_text(encoding="utf-8"))
+        no_amount = json.loads(json.dumps(batch.SAMPLE))
+        del no_amount["items"][0]["amount"]
+        twice = dict(batch.SAMPLE, totals=batch.SAMPLE["totals"] + batch.SAMPLE["totals"][:1])
+        huge = dict(batch.SAMPLE, items=[{"description": "x", "amount": 9 * 10 ** 4299, "rate": 0}] * 2)      # the sum cannot be written as JSON
+        opener, calls = stub({"invoices": [food, no_amount, {}, twice, {"buyer": "\ud800", "items": [{}]}, huge, batch.SAMPLE]})
+        charged = []
+        items = batch.run(env=ENV, opener=opener, charge=lambda e, r, n=1: charged.extend([e] * n))
+        self.assertEqual([i["ok"] for i in items], [True, False, False, False, False, False, True])
+        self.assertEqual([i["index"] for i in items], list(range(7)))
+        self.assertEqual([[m["code"] for m in i["errors"]] for i in items], [[]] + [["E_INPUT"]] * 5 + [[]])
+        self.assertEqual(charged, ["invoice-checked"] * 2)
+
+    def test_none_readable_fails_after_saying_what_to_fix(self):
+        opener, calls = stub({"invoices": [{"items": [{"description": "x", "amount": "secret-123", "rate": 10}]}]})
+        charged, err, old = [], io.StringIO(), sys.stderr
+        sys.stderr = err
+        try:
+            with self.assertRaises(ValueError) as e:
+                batch.run(env=ENV, opener=opener, charge=lambda e, r, n=1: charged.extend([e] * n))
+        finally:
+            sys.stderr = old
+        self.assertEqual(charged, [])
+        self.assertEqual([c for c in calls if c[0] == "POST"][0][2][0]["errors"][0]["code"], "E_INPUT")
+        self.assertNotIn("secret-123", str(e.exception) + err.getvalue())      # nothing from the invoice in the log
 
     def test_standby_detection(self):
         os.environ["APIFY_META_ORIGIN"] = "STANDBY"

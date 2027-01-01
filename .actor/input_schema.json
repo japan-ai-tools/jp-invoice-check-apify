@@ -1,6 +1,6 @@
 {
   "title": "JP Invoice Check",
-  "description": "Two ways to use it. (1) MCP server for AI agents in Standby mode: connect to the Standby URL + /mcp and call jp_invoice_check. (2) A normal run: put invoices in `invoices` and get one result per invoice in the dataset. With no invoices, one built-in sample is checked for free.",
+  "description": "Put invoices in `invoices` and get one result per invoice in the dataset. With no invoices, one built-in sample is checked and not charged as a check. AI agents can also connect over MCP (path /mcp) and call jp_invoice_check, but only when this Actor's page shows a Server tab.",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
@@ -8,7 +8,7 @@
       "title": "Invoices",
       "type": "array",
       "editor": "json",
-      "description": "A list of invoices (JSON). Each one: issuer {name, registration_number}, date, buyer {name}, price_basis (exclusive|inclusive), items [{description, amount, rate, reduced}], totals [{rate, amount, tax}]. Leave empty to check one built-in sample (not charged). Up to 1,000 per run; each checked invoice is one `invoice-checked` event.",
+      "description": "A list of invoices (JSON). Each one: issuer {name, registration_number}, date, buyer {name}, price_basis (exclusive|inclusive), items [{description, amount, rate, reduced}], totals [{rate, amount, tax}]. rate is 10, 8 or 1 (1 = food and drink delivered from 2027-04-01 to 2029-03-31), or 0 for a line outside the tax. date is a day, a month (2026-10) or {from, to}. Leave empty to check one built-in sample (not charged). Up to 1,000 per run; each checked invoice is one `invoice-checked` event. One that cannot be read is not charged for checking.",
       "prefill": [
         {
           "issuer": {

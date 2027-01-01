@@ -42,7 +42,7 @@ def process(body, charge=None, request_id=None):
     """Handle one HTTP body. Returns (status, payload or None). `charge(event, request_id)` is called per charged call."""
     try:
         data = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (ValueError, RecursionError):      # not UTF-8, not JSON, a huge number, or nested too deep
         return 400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
     batch = isinstance(data, list)
     msgs = data if batch else [data]
@@ -50,7 +50,7 @@ def process(body, charge=None, request_id=None):
         return 400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     out = []
     for m in msgs:
-        if not isinstance(m, dict):
+        if not isinstance(m, dict) or not isinstance(m.get("params") or {}, dict):
             out.append({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}})
             continue
         resp = _server.handle(m)
@@ -74,7 +74,7 @@ def make_handler(charge=None):
 
         def _send(self, status, payload=None, ctype="application/json"):
             raw = b"" if payload is None else (
-                payload.encode("utf-8") if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+                payload.encode("utf-8") if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False).encode("utf-8", "replace"))
             self.send_response(status)
             if raw:
                 self.send_header("Content-Type", ctype + "; charset=utf-8")
