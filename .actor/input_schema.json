@@ -8,7 +8,7 @@
       "title": "Invoices",
       "type": "array",
       "editor": "json",
-      "description": "A list of invoices (JSON). Each one: issuer {name, registration_number}, date, buyer {name}, price_basis (exclusive|inclusive), items [{description, amount, rate, reduced}], totals [{rate, amount, tax}]. rate is 10, 8 or 1 (1 = food and drink delivered from 2027-04-01 to 2029-03-31), or 0 for a line outside the tax. date is a day, a month (2026-10) or {from, to}. Leave empty to check one built-in sample (not charged). Up to 1,000 per run; each checked invoice is one `invoice-checked` event. One that cannot be read is not charged for checking.",
+      "description": "A list of invoices (JSON). Each one: issuer {name, registration_number}, date, buyer {name}, price_basis (exclusive|inclusive), items [{description, amount, rate, reduced}], totals [{rate, amount, tax}]. rate is 10, 8 or 1 (1 = food and drink delivered from 2027-04-01 to 2029-03-31), or 0 for a line outside the tax. date is a day, a month (2026-10) or {from, to}. Leave empty to check one built-in sample (not charged). Use this exact field name: an invoice in another field usually stops the run. Up to 1,000 per run; each checked invoice is one `invoice-checked` event. One that cannot be read is not charged for checking.",
       "prefill": [
         {
           "issuer": {
@@ -57,11 +57,11 @@
         "receive"
       ],
       "enumTitles": [
-        "issue: invoices you send (rule mismatch is an error)",
-        "receive: invoices you got (mismatch is a warning)"
+        "issue: invoices you send",
+        "receive: invoices you got"
       ],
       "default": "issue",
-      "description": "issue = invoices you send; receive = invoices from a supplier."
+      "description": "Both give the same result here. The role only matters when the checker runs with a company rounding rule, and this Actor has no input for one."
     }
   },
   "required": []

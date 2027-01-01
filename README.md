@@ -18,7 +18,7 @@ Checks a Japanese qualified invoice (適格請求書) before you or your agent s
 
 - the six items the National Tax Agency requires (issuer name + registration number, date, description with reduced-rate marks, total per tax rate, tax per tax rate, buyer name)
 - consumption tax rounded **once per invoice per rate**, not per line. Summing per-line rounded tax is a common agent mistake; the checker returns it as a named error (code, field, English and Japanese message)
-- the tax rates 10%, 8% and, for food and drink delivered from 2027-04-01 to 2029-03-31, **1%**. A 1% line dated outside that period is an error; an 8% line inside it is a warning, because a few things (such as subscribed newspapers) stay at 8%
+- the tax rates 10%, 8% and, for food and drink delivered from 2027-04-01 to 2029-03-31, **1%**. A 1% line dated outside that period is an error; an 8% line inside it is a warning, because a few things stay at 8%: subscribed newspapers, a few contracts and mail orders made before 2027, and returns of earlier sales
 - the format and check digit of the registration number (T + 13 digits). It does not look up whether the number is currently registered: for that, use the National Tax Agency site (https://www.invoice-kohyo.nta.go.jp/)
 
 Deterministic. Python standard library only. The invoice is not sent to any outside service. (A normal run keeps input and results in your own Apify storage; see Network.)
@@ -33,7 +33,7 @@ Tools of the MCP server:
 
 | Tool | What it does | Charged |
 |---|---|---|
-| `jp_invoice_check` | Full check of one invoice (`role`: `issue` for invoices you send, `receive` for a supplier's) | yes, event `invoice-checked` |
+| `jp_invoice_check` | Full check of one invoice (`role`: `issue` for invoices you send, `receive` for a supplier's; both give the same result here) | yes, event `invoice-checked` |
 | `jp_invoice_tax` | Tax for one rate (10, 8 or 1) on one invoice (floor / half_up / ceil, exclusive / inclusive) | no |
 | `jp_invoice_registration_number` | Normalize and check a registration number | no |
 | `jp_invoice_checker_info` | Version and sha256 of the checking code | no |
@@ -44,7 +44,8 @@ We charge only for successful `jp_invoice_check` calls. Errors and the other too
 
 Put invoices in the `invoices` input (JSON list) and start a normal run from Console, the API or a schedule.
 Each invoice becomes one dataset item with `ok`, the named errors and warnings (English and Japanese), and the checker version.
-With no invoices, one built-in sample is checked and **not charged** (this is also what Apify's daily test runs).
+With no invoices, one built-in sample is checked and **not charged** (this is also what Apify's daily test runs). Its result has `sample: true` and a `note` that says it is not your invoice.
+The field name must be exactly `invoices`. If that field is empty and your invoice seems to be somewhere else (for example in `invoice` or `data`, or directly as the input), the run stops, says where to put it, and no check is charged. This cannot catch every case, so always look at `sample` in the result.
 Each checked invoice from your input is one `invoice-checked` event ($2.00 / 1,000). Apify also bills its own small start and result events and the platform usage of the run to your account. If Apify moves the run to another server, or you resurrect it, the invoices are not charged a second time. To check other invoices, start a new run: a resurrected run whose input was changed stops with an error and charges nothing new.
 
 An invoice that cannot be read (for example, a line item has no amount) gets a result with the code `E_INPUT` that says what to fix. It is not charged as a check, and the other invoices are still checked. A required item that is missing, such as the date, the buyer or the total for a rate, is a finding of the check (for example `E_DATE_MISSING`), so that invoice is charged. Two `totals` rows for the same rate also give `E_INPUT`: put one row per rate. If `invoices` is not a list of invoice objects (or one such object), or none of them can be read, the run fails and no check is charged.
