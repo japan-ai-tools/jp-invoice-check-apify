@@ -1,0 +1,15 @@
+{
+  "issuer": {"name": "見本食品株式会社", "registration_number": "T7123456789012"},
+  "date": "2027年4月分",
+  "buyer": {"name": "見本商店"},
+  "price_basis": "exclusive",
+  "items": [
+    {"description": "米 ※", "amount": 24850, "rate": 1, "reduced": true},
+    {"description": "緑茶 ※", "amount": 3780, "rate": 1, "reduced": true},
+    {"description": "包装紙", "amount": 1995, "rate": 10}
+  ],
+  "totals": [
+    {"rate": 1, "amount": 28630, "tax": 286},
+    {"rate": 10, "amount": 1995, "tax": 199}
+  ]
+}
