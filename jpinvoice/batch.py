@@ -34,6 +34,7 @@ from . import __version__
 from . import policy as _policy
 from .check import check_invoice
 from .fetch import CannotGet, get
+from .pdf_ja import ja
 from .pdf_read import Unreadable, read_apart
 
 API = "https://api.apify.com/v2"
@@ -262,10 +263,10 @@ def _links(v):
     return [x.strip() for x in out if x.strip()]
 
 
-def _unread(field, why):
+def _unread(field, why, why_ja=None):
     return {"ok": False, "errors": [{"level": "error", "code": "E_INPUT", "field": field,
                                      "message": f"This invoice could not be read, so it was not checked and not charged as a check. {why}",
-                                     "message_ja": f"この請求書は読めなかったので、検査していません。検査の代金もかかりません。直す所: {why}"}],
+                                     "message_ja": f"この請求書は読めなかったので、検査していません。検査の代金もかかりません。直す所: {why_ja or ja(why)}"}],
             "warnings": []}
 
 
@@ -290,7 +291,9 @@ def _check_pdf(url, policy, role, fetch, left=3600):
     more = {"file": _shown(url), "read": inv, "reading": reading}
     if not reading["sure"]:
         return {**_unread("pdfUrls", "The PDF was opened, but the reading is not sure enough to judge the invoice: " + "; ".join(reading["why"])
-                          + ". Compare `read` with the page, correct it and send it in `invoices`."), **more}, False
+                          + ". Compare `read` with the page, correct it and send it in `invoices`.",
+                          "PDFは開けましたが、判定できるほど確かに読めませんでした。" + "。".join(ja(w) for w in reading["why"])
+                          + "。`read` をPDFと見くらべて直し、`invoices` に入れてください。"), **more}, False
     try:
         out = check_invoice(inv, policy=policy, role=role)
     except ValueError as e:

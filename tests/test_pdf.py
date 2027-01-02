@@ -67,6 +67,18 @@ class Pdf(unittest.TestCase):
         self.assertLess(batch._time_left({"ACTOR_TIMEOUT_AT": "2020-01-01T00:00:00.000Z"}), 0)
         self.assertEqual(batch._time_left({}), 3600)
 
+    def test_every_reason_has_japanese(self):
+        import pathlib
+        import re
+        from jpinvoice.pdf_ja import ja
+        src = "".join(pathlib.Path(batch.__file__).with_name(n).read_text(encoding="utf-8") for n in ("fetch.py", "pdf_read.py"))
+        said = re.findall(r'(?:CannotGet|Unreadable|why\.append)\(f?"((?:[^"\\]|\\.)*)"', src)
+        self.assertGreater(len(said), 20)
+        for t in said:
+            t = re.sub(r"\{type[^}]*\}", "OSError", t).replace("{hint}", "")
+            t = re.sub(r"\{[^}]*\}", "12", t)
+            self.assertRegex(ja(t), r"[ぁ-ん]", t)
+
     def test_bad_shape(self):
         for v in ([1], [["a"]], 5):
             with self.assertRaises(ValueError):
