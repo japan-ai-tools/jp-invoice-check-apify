@@ -1,6 +1,6 @@
 {
   "title": "JP Invoice Check",
-  "description": "Put invoices in `invoices` and get one result per invoice in the dataset. With no invoices, one built-in sample is checked and not charged as a check. AI agents can also connect over MCP (path /mcp) and call jp_invoice_check, but only when this Actor's page shows a Server tab.",
+  "description": "Put invoices in `invoices` (JSON) or links to PDF invoices in `pdfUrls`, or both, and get one result per invoice in the dataset. With neither, one built-in sample is checked and not charged as a check. AI agents can also connect over MCP (path /mcp) and call jp_invoice_check, but only when this Actor's page shows a Server tab.",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
@@ -8,7 +8,7 @@
       "title": "Invoices",
       "type": "array",
       "editor": "json",
-      "description": "A list of invoices (JSON). Each one: issuer {name, registration_number}, date, buyer {name}, price_basis (exclusive|inclusive), items [{description, amount, rate, reduced}], totals [{rate, amount, tax}]. rate is 10, 8 or 1 (1 = food and drink delivered from 2027-04-01 to 2029-03-31), or 0 for a line outside the tax. date is a day, a month (2026-10) or {from, to}. Leave empty to check one built-in sample (not charged). Use this exact field name: an invoice in another field usually stops the run. Up to 1,000 per run; each checked invoice is one `invoice-checked` event. One that cannot be read is not charged for checking.",
+      "description": "A list of invoices (JSON). Each one: issuer {name, registration_number}, date, buyer {name}, price_basis (exclusive|inclusive), items [{description, amount, rate, reduced}], totals [{rate, amount, tax}]. rate is 10, 8 or 1 (1 = food and drink delivered from 2027-04-01 to 2029-03-31), or 0 for a line outside the tax. date is a day, a month (2026-10) or {from, to}. Leave both this and `pdfUrls` empty to check one built-in sample (not charged). Use this exact field name: an invoice in another field usually stops the run. Up to 1,000 per run; each checked invoice is one `invoice-checked` event. One that cannot be read is not charged for checking.",
       "prefill": [
         {
           "issuer": {
@@ -47,6 +47,15 @@
           ]
         }
       ]
+    },
+    "pdfUrls": {
+      "title": "PDF invoices (links)",
+      "type": "array",
+      "editor": "stringList",
+      "items": {
+        "type": "string"
+      },
+      "description": "Public links to invoices in PDF, one invoice per PDF, e.g. [\"https://example.com/invoice.pdf\"]. Share links of Google Drive and Dropbox work when anyone with the link can open them. Each PDF is read and then checked like the others; the result shows what was read in `read`. Only PDFs that hold text (made by invoicing software, Excel or a browser), not scans or photos. If the amounts read do not add up to the total on the page, you get no verdict and no check is charged. Up to 200 PDFs, 15 MB and 20 pages each."
     },
     "role": {
       "title": "Role",

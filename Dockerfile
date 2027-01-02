@@ -1,6 +1,7 @@
-# Standard library only: no pip install, no network at run time except Apify's own charge API.
+# pdfplumber is only for reading PDFs (pdfUrls). The checks themselves use the standard library only.
 FROM python:3.12-slim
 WORKDIR /app
+RUN pip install --no-cache-dir pdfplumber==0.11.11
 COPY jpinvoice ./jpinvoice
 COPY LICENSE ./
 ENV PYTHONUNBUFFERED=1

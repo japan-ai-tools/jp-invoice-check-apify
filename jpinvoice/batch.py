@@ -1,4 +1,4 @@
-"""Batch mode on Apify (a normal run, not Standby). Standard library only.
+"""Batch mode on Apify (a normal run, not Standby). Standard library only, except for reading PDFs (pdf_read.py needs pdfplumber).
 
 Why: Apify tests every public Actor once a day with its default input. A Standby-only server never writes a
 result, so the test would fail and the Actor would be marked "under maintenance". In a normal run this module
@@ -11,6 +11,8 @@ item per invoice and exits.
   charged. Otherwise the sample would be checked and its "ok" would look like the customer's own.
 - An invoice that cannot be read (E_INPUT: a missing amount, a wrong shape) gets its own result item that says what to fix.
   It is not charged and does not stop the others. If none can be read, the run fails after writing those items.
+- A PDF in `pdfUrls` is downloaded, read and checked like any other invoice. The result carries what was read. When the amounts read do not add up
+  to the grand total on the page, the reading is not trusted: no verdict and no charge.
 - Apify can start the same run again (it moves a run to another server, or a person resurrects it). The run writes down
   what it has done, so the second start does not charge again. If it stops at the very moment of charging, we lose the charge.
   If the input was changed before the second start, the run fails and says so: it never shows old results as if they were new.
@@ -28,9 +30,12 @@ import urllib.request
 from . import __version__
 from . import policy as _policy
 from .check import check_invoice
+from .fetch import CannotGet, get
+from .pdf_read import Unreadable, read_apart
 
 API = "https://api.apify.com/v2"
 MAX_INVOICES = 1000
+MAX_PDFS = 200
 MAX_POST = 4_000_000            # bytes of results sent at once. Apify refuses more than 5 MB (https://docs.apify.com/api/v2/dataset-items-post)
 STATE = "JP_INVOICE_STATE"      # what this run has already done, kept in its own key-value store
 
@@ -61,6 +66,14 @@ SAY = {"invoice", "Invoice", "Invoices", "INVOICES", "invoice_data", "invoiceDat
 MAX_LOOK = 20000                # values looked at before we stop and say "this is data, not an empty input"
 
 
+# Findings that say "it is not there". On a PDF the reading may have missed it, so these say so.
+NOT_SEEN = {"E_BUYER_MISSING", "E_ISSUER_NAME_MISSING", "E_DATE_MISSING", "E_REGNO_MISSING"}
+
+
+class Pdf(str):
+    """A link to an invoice in a PDF."""
+
+
 def is_standby():
     return os.environ.get("APIFY_META_ORIGIN") == "STANDBY"
 
@@ -77,7 +90,7 @@ def _call(method, url, token, payload=None, opener=None):
 def message(items):
     """One line for the end of the run, so a person or an AI agent sees the outcome without opening the results. Counts only, nothing from the invoices."""
     if items and items[0].get("sample"):
-        return "Built-in sample checked, not charged as a check. No invoice was in `invoices`. Put yours there to check them."
+        return "Built-in sample checked, not charged as a check. No invoice was given. Put yours in `invoices`, or links to PDFs in `pdfUrls`."
     unread = sum(1 for it in items if any(m.get("code") == "E_INPUT" for m in it["errors"]))
     bad = sum(1 for it in items if not it["ok"]) - unread
     good = len(items) - unread - bad
@@ -200,7 +213,7 @@ def _lost_invoice(inp):
     if not isinstance(inp, dict):
         return "the input itself"
     for k, v in inp.items():
-        if k == "invoices" or _empty(v) or (k == "role" and isinstance(v, str)):
+        if k in ("invoices", "pdfUrls") or _empty(v) or (k == "role" and isinstance(v, str)):
             continue
         if isinstance(v, str) and re.search("webhook|callback|schema|proxy", _name(k)):
             continue
@@ -213,12 +226,17 @@ def plan(inp):
     """[(invoice, is_sample)] from the input. Bad shapes raise ValueError before anything is charged."""
     inp = inp or {}
     inv = inp.get("invoices") if isinstance(inp, dict) else None
+    links = _links(inp.get("pdfUrls")) if isinstance(inp, dict) else []
+    if links:
+        if len(links) > MAX_PDFS:
+            raise ValueError(f"at most {MAX_PDFS} PDFs per run (got {len(links)})")
+        return (plan({"invoices": inv}) if inv not in (None, [], {}) else []) + [(Pdf(u), False) for u in links]
     if inv in (None, [], {}):
         lost = _lost_invoice(inp)
         if lost:
             raise ValueError(f"no invoice was checked and no check was charged. `invoices` is empty, but {lost} seems to hold an invoice, a file or a link. "
                              'Put your invoices in the field `invoices` (this exact name), as a list: {"invoices": [{"issuer": ..., "date": ..., '
-                             '"buyer": ..., "items": [...], "totals": [...]}]}. PDFs, images and links cannot be read.')
+                             '"buyer": ..., "items": [...], "totals": [...]}]}. Links to PDF files go in `pdfUrls`: {"pdfUrls": ["https://..."]}. Images and scans cannot be read.')
         return [(SAMPLE, True)]
     if isinstance(inv, dict):
         inv = [inv]
@@ -227,6 +245,51 @@ def plan(inp):
     if len(inv) > MAX_INVOICES:
         raise ValueError(f"at most {MAX_INVOICES} invoices per run (got {len(inv)})")
     return [(x, False) for x in inv]
+
+
+def _links(v):
+    """The links in `pdfUrls`: a list of texts, of {"url": ...}, or one alone."""
+    v = [v] if isinstance(v, (str, dict)) else v or []
+    if not isinstance(v, list):
+        raise ValueError('`pdfUrls` must be a list of links: {"pdfUrls": ["https://..."]}')
+    out = [x.get("url") if isinstance(x, dict) else x for x in v]
+    out = [x for x in out if x not in (None, "")]
+    if not all(isinstance(x, str) for x in out):
+        raise ValueError('`pdfUrls` must be a list of links: {"pdfUrls": ["https://..."]}')
+    return [x.strip() for x in out if x.strip()]
+
+
+def _unread(field, why):
+    return {"ok": False, "errors": [{"level": "error", "code": "E_INPUT", "field": field,
+                                     "message": f"This invoice could not be read, so it was not checked and not charged as a check. {why}",
+                                     "message_ja": f"この請求書は読めなかったので、検査していません。検査の代金もかかりません。直す所: {why}"}],
+            "warnings": []}
+
+
+def _check_pdf(url, policy, role, fetch):
+    """Like _check_one, for a PDF. What was read comes back in `read` and `reading`, so it can be compared with the page."""
+    try:
+        inv, reading = read_apart(fetch(url))
+    except (CannotGet, Unreadable) as e:
+        return {**_unread("pdfUrls", e), "file": _shown(url)}, False
+    more = {"file": _shown(url), "read": inv, "reading": reading}
+    if not reading["sure"]:
+        return {**_unread("pdfUrls", "The PDF was opened, but the reading is not sure enough to judge the invoice: " + "; ".join(reading["why"])
+                          + ". Compare `read` with the page, correct it and send it in `invoices`."), **more}, False
+    try:
+        out = check_invoice(inv, policy=policy, role=role)
+    except ValueError as e:
+        return {**_unread("pdfUrls", e), **more}, False
+    for m in out["errors"]:
+        if m["code"] in NOT_SEEN:
+            m["message"] += " (Not found in the PDF's text. If the page shows it, for example inside a logo or a stamp, the reading missed it.)"
+            m["message_ja"] = m.get("message_ja", "") + "(PDFの文字の中に見つかりませんでした。ロゴや印かんの絵の中にある時は読めません。)"
+    return {**out, **more}, True
+
+
+def _shown(url):
+    """The link without its query: that part may hold a key."""
+    return url.split("?")[0].split("#")[0][:500]
 
 
 def _parts(items, cuts=None):
@@ -253,13 +316,10 @@ def _check_one(inv, policy, role, i):
             raise ValueError("nothing to check: give issuer, date, buyer, items [{description, amount, rate}] and totals [{rate, amount, tax}]")
         return check_invoice(inv, policy=policy, role=role), True
     except ValueError as e:
-        return {"ok": False, "errors": [{"level": "error", "code": "E_INPUT", "field": f"invoices[{i}]",
-                                         "message": f"This invoice could not be read, so it was not checked and not charged as a check. {e}",
-                                         "message_ja": f"この請求書は読めなかったので、検査していません。検査の代金もかかりません。直す所: {e}"}],
-                "warnings": []}, False
+        return _unread(f"invoices[{i}]", e), False
 
 
-def run(env=None, opener=None, charge=None):
+def run(env=None, opener=None, charge=None, fetch=get):
     """Returns the list of dataset items written. Raises on errors (the run then shows as failed, not silently empty)."""
     env = env if env is not None else os.environ
     auth = env.get("APIFY_TOKEN")
@@ -272,7 +332,7 @@ def run(env=None, opener=None, charge=None):
     role = inp.get("role") if inp.get("role") in ("issue", "receive") else "issue"
     items, checked = [], 0
     for i, (inv, sample) in enumerate(todo):
-        out, readable = _check_one(inv, pol, role, i)
+        out, readable = _check_pdf(inv, pol, role, fetch) if isinstance(inv, Pdf) else _check_one(inv, pol, role, i)
         checked += readable
         out["index"] = i
         out["sample"] = sample
