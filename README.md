@@ -28,10 +28,10 @@ Deterministic, no AI model. The invoice is not sent to any outside service. (A n
 Put links in `pdfUrls`, one invoice per PDF:
 
 ```json
-{"pdfUrls": ["https://example.com/invoice-2026-12.pdf"], "invoices": []}
+{"pdfUrls": ["https://raw.githubusercontent.com/japan-ai-tools/jp-invoice-check-apify/main/samples/invoice-wrong-tax.pdf"], "invoices": []}
 ```
 
-The PDF is downloaded and read, then goes through the same check. The result also has `read` (every field that was read, in the same shape as `invoices`), `reading` (`sure`, the reasons if not, the grand total on the page, the number of pages) and `file`.
+This link is our own made-up sample with one wrong tax amount, so you can try it as it is. The PDF is downloaded and read, then goes through the same check. The result also has `read` (every field that was read, in the same shape as `invoices`), `reading` (`sure`, the reasons if not, the grand total on the page, the number of pages) and `file`.
 
 - **It does not guess.** The lines and tax that were read are added up and compared with the grand total printed on the page. If they differ, or no item table is found, you get `E_INPUT` with the reason and what was read, no verdict, and no check is charged. Correct `read` and send it in `invoices`.
 - **What it reads:** PDFs that hold text, made by invoicing software, Excel or a browser. Scans, photos and PDFs with a password are refused and not charged.
