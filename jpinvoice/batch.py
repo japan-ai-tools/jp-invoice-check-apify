@@ -74,6 +74,35 @@ def _call(method, url, token, payload=None, opener=None):
     return json.loads(body.decode("utf-8")) if body else None
 
 
+def message(items):
+    """One line for the end of the run, so a person or an AI agent sees the outcome without opening the results. Counts only, nothing from the invoices."""
+    if items and items[0].get("sample"):
+        return "Built-in sample checked, not charged as a check. No invoice was in `invoices`. Put yours there to check them."
+    unread = sum(1 for it in items if any(m.get("code") == "E_INPUT" for m in it["errors"]))
+    bad = sum(1 for it in items if not it["ok"]) - unread
+    good = len(items) - unread - bad
+    warned = sum(1 for it in items if it["ok"] and it["warnings"])
+    text = f"{len(items)} invoice{'' if len(items) == 1 else 's'}: {good} passed the checks, {bad} with errors"
+    if unread:
+        text += f", {unread} could not be read (not charged as a check)"
+    if warned:
+        text += f". {warned} passed with warnings"
+    return text + (". See `errors` in each result for what to fix." if bad or unread else ".")
+
+
+def say(text, opener=None):
+    """Shows `text` as the run's status message. It can never stop or change the run."""
+    auth, run_id = os.environ.get("APIFY_TOKEN"), os.environ.get("ACTOR_RUN_ID")
+    if not auth or not run_id:
+        return False
+    try:
+        _call("PUT", f"{API}/actor-runs/{run_id}", auth, {"statusMessage": text[:900], "isStatusMessageTerminal": True}, opener)
+        return True
+    except Exception as e:             # the results are already stored: a missing message is only a missing message
+        sys.stderr.write(f"the status message could not be set ({type(e).__name__})\n")
+        return False
+
+
 def read_input(token, opener=None):
     store = os.environ.get("ACTOR_DEFAULT_KEY_VALUE_STORE_ID")
     if not store:

@@ -135,7 +135,12 @@ def main(argv=None):
         from . import batch
         if not batch.is_standby():
             # A normal run (Console, API, schedule, Apify's daily test): check the input invoices, write results, exit.
-            batch.run(charge=charge)
+            try:
+                items = batch.run(charge=charge)
+            except ValueError as e:        # our own sentences about the shape of the input: they never repeat an invoice
+                batch.say(str(e))
+                raise
+            batch.say(batch.message(items))
             return
     httpd = serve(host, port, charge)
     sys.stderr.write(f"jp-invoice-check {__version__} MCP over HTTP on http://{host}:{port}{MCP_PATH}\n")
