@@ -3,13 +3,15 @@
 - http and https on the usual ports. Every address, also after a redirect, must be a public one: links into private networks are refused.
 - The connection goes to the very address that was checked. No cookie, token or key is ever sent.
 """
+import base64
 import http.client
 import ipaddress
+import posixpath
 import re
 import socket
 import ssl
 import time
-from urllib.parse import parse_qs, quote, urljoin, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 MAX_BYTES = 15_000_000
 LIMIT_S = 30
@@ -33,21 +35,41 @@ def public_address(host, port):
     return found[0][4][0]
 
 
+# Places whose robots.txt refuses automatic downloads, as (name, site, pattern for "/path?query").
+REFUSED = (("Google Drive share links", "drive.google.com", r"/"), ("Google Drive share links", "drive.usercontent.google.com", r"/"),
+           ("Google links other than Docs, Sheets and Slides", "docs.google.com", r"/(?!(document|spreadsheets|presentation)/)"),
+           ("Dropbox share links", "dropbox.com", r"/(s|sh|scl|sc)(/|\?|$)"), ("Dropbox share links", "dropboxusercontent.com", r"/"),
+           ("OneDrive share links", "onedrive.live.com", r"/(downloadaszip|.*authkey=)"),
+           ("GitHub archive, release and raw page links", "github.com", r"/[^/?]+/[^/?]+/(raw|archive|tarball|zipball|releases/(latest/)?download)/"))
+
+
+def refused(host, path, query=""):
+    """What kind of address this is when its site refuses automatic downloads, else None."""
+    host = host.lower().rstrip(".")
+    path = posixpath.normpath("/" + unquote(path).lstrip("/")) + ("/" if path.endswith("/") else "")
+    return next((name for name, d, where in REFUSED if (host == d or host.endswith("." + d)) and re.match(where, f"{path}?{query}", re.I | re.S)), None)
+
+
 def direct(url):
-    """Share links of Google Drive and Dropbox open a preview page. The same file has a download address."""
-    p = urlsplit(url)
-    host = (p.hostname or "").lower()
-    if host == "drive.google.com":
-        m = re.match(r"/file/d/([\w-]+)", p.path)
-        fid = m[1] if m else (parse_qs(p.query).get("id") or [None])[0]
-        if fid:
-            return f"https://drive.google.com/uc?export=download&id={fid}"
-    if host in ("www.dropbox.com", "dropbox.com"):
-        return re.sub(r"([?&])dl=0", r"\1dl=1", url) if "dl=0" in url else url
-    return url
+    """A GitHub page that shows a file -> the file itself."""
+    m = re.match(r"https?://github\.com/([^/]+/[^/]+)/blob/(.+)", url)
+    return f"https://raw.githubusercontent.com/{m[1]}/{m[2]}" if m else url
+
+
+def inline(url):
+    """The bytes of data:application/pdf;base64,..."""
+    try:
+        data = base64.b64decode(re.sub(r"\s", "", url.split(",", 1)[1]), validate=True)
+    except (IndexError, ValueError):
+        raise CannotGet("the base64 data is broken.") from None
+    if len(data) > MAX_BYTES:
+        raise CannotGet(f"the file is over {MAX_BYTES // 1_000_000} MB.")
+    return data
 
 
 def get(url, address=public_address):
+    if str(url).strip()[:5].lower() == "data:":
+        return inline(str(url).strip())
     end = time.monotonic() + LIMIT_S
     try:
         url = direct(str(url).strip())
@@ -63,6 +85,9 @@ def get(url, address=public_address):
             raise CannotGet("give a full link that starts with https:// and has no user name or password in it.")
         if port not in (80, 443, 8080, 8443):
             raise CannotGet("only the usual web ports (80, 443, 8080, 8443) can be used.")
+        name = refused(p.hostname, p.path, p.query)
+        if name:
+            raise CannotGet(f"{name} are not accepted: that site does not allow automatic downloads. Send the file as data:application/pdf;base64,... or use a direct link.")
         sock = None
         try:
             sock = socket.create_connection((address(p.hostname, port), port), timeout=20)

@@ -55,7 +55,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Public links to invoices in PDF, one invoice per PDF, e.g. [\"https://example.com/invoice.pdf\"]. Share links of Google Drive and Dropbox work when anyone with the link can open them. Each PDF is read and then checked like the others; the result shows what was read in `read`. Only PDFs that hold text (made by invoicing software, Excel or a browser), not scans or photos. If the amounts read do not add up to the total on the page, you get no verdict and no check is charged. Up to 100 PDFs, 15 MB and 20 pages each."
+      "description": "Public links to invoices in PDF, one invoice per PDF, e.g. [\"https://example.com/invoice.pdf\"]. Not Google Drive, Dropbox or OneDrive share links. A file can also be sent as data:application/pdf;base64,... Each PDF is read and then checked like the others; the result shows what was read in `read`. Only PDFs that hold text (made by invoicing software, Excel or a browser), not scans or photos. If the amounts read do not add up to the total on the page, you get no verdict and no check is charged. Up to 100 PDFs, 15 MB and 20 pages each."
     },
     "role": {
       "title": "Role",

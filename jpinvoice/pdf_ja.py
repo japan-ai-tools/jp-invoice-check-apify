@@ -2,6 +2,8 @@
 import re
 
 SAY = [
+    (r"(.+) are not accepted: that site.*", "このサイトの共有リンクは、自動の受け取りをサイトが断っているので使えません。ファイルを data:application/pdf;base64,... の形で送るか、直接のリンクを使ってください。"),
+    (r"the base64 data is broken\.", "base64 のデータがこわれています。"),
     (r"the link's host name was not found.*", "リンクのサイト名が見つかりません。つづりを確かめてください。"),
     (r"the link points into a private network.*", "社内など、外から見えない場所へのリンクです。だれでも開けるリンクだけ読めます。"),
     (r"this is not a usable link\.", "リンクの形になっていません。"),

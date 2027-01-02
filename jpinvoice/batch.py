@@ -307,6 +307,8 @@ def _check_pdf(url, policy, role, fetch, left=3600):
 
 def _shown(url):
     """The link without its query: that part may hold a key."""
+    if url[:5].lower() == "data:":
+        return "data:"
     return url.split("?")[0].split("#")[0][:500]
 
 

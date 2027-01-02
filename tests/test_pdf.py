@@ -90,9 +90,19 @@ class Pdf(unittest.TestCase):
             with self.assertRaises(fetch.CannotGet):
                 fetch.get(u)
 
-    def test_share_links(self):
-        self.assertEqual(fetch.direct("https://drive.google.com/file/d/AbC_1-2/view?usp=sharing"), "https://drive.google.com/uc?export=download&id=AbC_1-2")
-        self.assertEqual(fetch.direct("https://www.dropbox.com/s/x/a.pdf?dl=0"), "https://www.dropbox.com/s/x/a.pdf?dl=1")
+    def test_sites_that_refuse_robots_are_not_opened(self):
+        for u in ("https://drive.google.com/file/d/AbC/view", "https://www.dropbox.com/s/x/a.pdf?dl=0", "https://www.dropbox.com/scl/fi/x/a.pdf", "https://DRIVE.google.com./uc?id=1"):
+            with self.assertRaisesRegex(fetch.CannotGet, "not accepted"):
+                fetch.get(u, address=lambda h, p: self.fail("connected"))
+
+    def test_file_inside_the_input(self):
+        self.assertEqual(fetch.get("data:application/pdf;base64,JVBERg=="), b"%PDF")
+        self.assertEqual(batch._shown("data:application/pdf;base64,JVBERg=="), "data:")
+        with self.assertRaises(fetch.CannotGet):
+            fetch.get("data:application/pdf;base64,***")
+
+    def test_github_page(self):
+        self.assertEqual(fetch.direct("https://github.com/a/b/blob/main/x.pdf"), "https://raw.githubusercontent.com/a/b/main/x.pdf")
 
 
 if __name__ == "__main__":
