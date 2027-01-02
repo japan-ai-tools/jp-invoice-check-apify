@@ -24,8 +24,11 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
+
+from datetime import datetime
 
 from . import __version__
 from . import policy as _policy
@@ -35,7 +38,7 @@ from .pdf_read import Unreadable, read_apart
 
 API = "https://api.apify.com/v2"
 MAX_INVOICES = 1000
-MAX_PDFS = 200
+MAX_PDFS = 100
 MAX_POST = 4_000_000            # bytes of results sent at once. Apify refuses more than 5 MB (https://docs.apify.com/api/v2/dataset-items-post)
 STATE = "JP_INVOICE_STATE"      # what this run has already done, kept in its own key-value store
 
@@ -266,8 +269,20 @@ def _unread(field, why):
             "warnings": []}
 
 
-def _check_pdf(url, policy, role, fetch):
+def _time_left(env):
+    """Seconds until Apify stops this run, less a reserve for storing the results. Without a limit: an hour."""
+    try:
+        end = datetime.fromisoformat(env["ACTOR_TIMEOUT_AT"].replace("Z", "+00:00")).timestamp()
+    except (KeyError, ValueError):
+        return 3600
+    return end - time.time() - 25
+
+
+def _check_pdf(url, policy, role, fetch, left=3600):
     """Like _check_one, for a PDF. What was read comes back in `read` and `reading`, so it can be compared with the page."""
+    if left < 75:                      # one download and one reading may take this long
+        return {**_unread("pdfUrls", "The run's time limit came too close, so this PDF was not opened. Send it in a new run, or set a longer timeout."),
+                "file": _shown(url)}, False
     try:
         inv, reading = read_apart(fetch(url))
     except (CannotGet, Unreadable) as e:
@@ -332,7 +347,7 @@ def run(env=None, opener=None, charge=None, fetch=get):
     role = inp.get("role") if inp.get("role") in ("issue", "receive") else "issue"
     items, checked = [], 0
     for i, (inv, sample) in enumerate(todo):
-        out, readable = _check_pdf(inv, pol, role, fetch) if isinstance(inv, Pdf) else _check_one(inv, pol, role, i)
+        out, readable = _check_pdf(inv, pol, role, fetch, _time_left(env)) if isinstance(inv, Pdf) else _check_one(inv, pol, role, i)
         checked += readable
         out["index"] = i
         out["sample"] = sample

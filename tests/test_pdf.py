@@ -61,6 +61,12 @@ class Pdf(unittest.TestCase):
     def test_empty_pdf_list_still_gives_the_sample(self):
         self.assertTrue(batch.plan({"pdfUrls": []})[0][1])
 
+    def test_time_limit_leaves_the_rest_unread_and_free(self):
+        out, ok = batch._check_pdf("https://e.com/a.pdf", None, "issue", None, 10)
+        self.assertEqual((ok, out["errors"][0]["code"]), (False, "E_INPUT"))
+        self.assertLess(batch._time_left({"ACTOR_TIMEOUT_AT": "2020-01-01T00:00:00.000Z"}), 0)
+        self.assertEqual(batch._time_left({}), 3600)
+
     def test_bad_shape(self):
         for v in ([1], [["a"]], 5):
             with self.assertRaises(ValueError):

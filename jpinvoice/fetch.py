@@ -12,7 +12,7 @@ import time
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 MAX_BYTES = 15_000_000
-LIMIT_S = 60
+LIMIT_S = 30
 
 
 class CannotGet(ValueError):

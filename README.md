@@ -37,7 +37,7 @@ The PDF is downloaded and read, then goes through the same check. The result als
 - **What it reads:** PDFs that hold text, made by invoicing software, Excel or a browser. Scans, photos and PDFs with a password are refused and not charged.
 - **How we tested it:** 102 made-up invoices: 7 page layouts from a browser, 4 Excel styles and 1 drawn directly, with 10%, 8% and 1%, with and without lines, prices with and without tax, up to 60 lines over 3 pages, and errors put in on purpose. After fixing what we found, all 102 came out as expected, and a scan, a locked PDF and a file that is no PDF were refused. Your supplier's layout may be different, so look at `read` the first time.
 - **Names inside a logo or a stamp** are pictures, so they cannot be read. The message for a missing name or date says so.
-- Up to 200 PDFs per run, 15 MB and 20 pages each. Share links of Google Drive and Dropbox work when anyone with the link can open them.
+- Up to 100 PDFs per run, 15 MB and 20 pages each. One takes about 1 to 3 seconds. If the run's time limit comes close, the PDFs left over come back as not read and are not charged. Share links of Google Drive and Dropbox work when anyone with the link can open them.
 
 ## Connect (MCP, streamable HTTP)
 

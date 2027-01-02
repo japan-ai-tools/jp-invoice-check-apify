@@ -393,7 +393,7 @@ def read(data):
     return inv, {"sure": not why, "why": why, "grand_total": grand, "pages": n}
 
 
-def read_apart(data, limit_s=60):
+def read_apart(data, limit_s=40):
     """`read` in a process of its own, so a strange PDF cannot stop or fill up the run."""
     import json
     import os
